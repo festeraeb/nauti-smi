@@ -50,6 +50,6 @@ A dial without a fixed limit (tokens per second, clock) uses the highest value o
 - GTX 1070 on `nvidia_rs`: readings under a CUDA load.
 - Quadro P1000, GTX 1070 and RTX 2060 SUPER on the stock driver. The last two were compared with `nvidia-smi`.
 - Tokens per second: llama.cpp only. vLLM, SGLang and TGI are read by the names of their counters and were not tried on a running server.
-- The P100 gives no power reading on `nvidia_rs`, and `nvidia_rs` cards give no memory use yet.
+- On `nvidia_rs` the P100 gave no power reading, and the GTX 1070 gave no memory use (the stock driver ran a second card in that machine).
 
 MIT license. The logo belongs to CESARops.
