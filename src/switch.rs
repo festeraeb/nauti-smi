@@ -125,7 +125,7 @@ pub fn run(card: &Card, to_rust: bool, o: &Opts, yes: bool, force: bool) -> Resu
     for s in &steps {
         println!("-> {}", s.what);
         if !Command::new("sh").args(["-c", &format!("set -e; {}", s.cmd)]).status()?.success() {
-            bail!("stopped at: {}. Card is on: {}. See dmesg; way back: nvrs-top switch {} {} --yes", s.what, driver_of(&card.bdf), if to_rust { "stock" } else { "rust" }, card.bdf);
+            bail!("stopped at: {}. Card is on: {}. See dmesg; way back: nauti-smi switch {} {} --yes", s.what, driver_of(&card.bdf), if to_rust { "stock" } else { "rust" }, card.bdf);
         }
     }
     println!("done: {} is on {}", card.bdf, driver_of(&card.bdf));

@@ -1,8 +1,8 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>nvrs-top</title><style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nauti-smi</title><link rel="icon" href="logo.png"><link rel="stylesheet" href="themes.css"><style>
 :root{--plane:#f9f9f9;--surf:#fff;--ink:#191919;--dim:#666;--grid:#e7e7e7;--axis:#c2c2c2;--s:#257de0;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--plane:#0b0b0b;--surf:#191919;--ink:#efefef;--dim:#9c9c9c;--grid:#303030;--axis:#474747;--s:#338ced}}
 *{box-sizing:border-box}body{margin:0;padding:16px;background:var(--plane);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
-header{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap;margin-bottom:12px}h1{font-size:18px;margin:0}h2{font-size:16px;margin:0}
+header{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px}header img{width:52px;height:52px}header label{margin-left:auto}select{font:inherit;color:inherit;background:var(--surf);border:1px solid var(--axis);border-radius:6px;padding:4px 8px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:0}
 nav button,.k button{font:inherit;color:inherit;background:var(--surf);border:1px solid var(--axis);border-radius:6px;padding:4px 10px;cursor:pointer}
 nav button[aria-pressed=true]{border-color:var(--s);box-shadow:inset 0 0 0 1px var(--s)}
 .card,.box{background:var(--surf);border:1px solid var(--grid);border-radius:10px;padding:14px;margin-bottom:14px}
@@ -12,12 +12,17 @@ svg{display:block;width:100%;height:64px;touch-action:none}.tip{position:absolut
 table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:5px 10px 5px 0;border-top:1px solid var(--grid);font-weight:400}th{color:var(--dim);border:0}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .k{display:grid;grid-template-columns:minmax(200px,280px) 190px 1fr;gap:6px 14px;padding:8px 0;border-top:1px solid var(--grid)}.k input{font:inherit;width:110px;padding:3px 6px;background:var(--plane);color:inherit;border:1px solid var(--axis);border-radius:6px}
 @media(max-width:700px){.k{grid-template-columns:1fr}.scroll{overflow-x:auto}}
-</style></head><body><header><h1>nvrs-top</h1><nav id="nav"></nav><span id="msg" class="dim" role="status"></span></header><main id="m"></main><script>
+body{min-height:100vh;background-attachment:fixed!important}svg.g-svg,svg.segd-svg{height:auto}body .segd-read{flex-direction:column;gap:0;line-height:1.1}body .segd-face .segd-unit{align-self:center;margin:0}.bk-strip,.cp-arcs{grid-template-columns:repeat(auto-fill,minmax(178px,1fr))!important}.cp-well,.deck{margin-bottom:14px}.deck h2,.cp-well h2{margin-bottom:8px}.g-svg text{fill:currentColor}
+body[data-theme=buick]{--plane:#120d09;--surf:#241d18;--axis:#6b6055;--grid:#4a4038;--s:#ffab2e;--dim:#c4b49c}body[data-theme=concept]{--plane:#03060b;--surf:#0a1722;--axis:#1f6f82;--grid:#123442;--s:#35e0ff;--dim:#8fb0bd}body[data-theme=drift]{--plane:#0b1622;--surf:#3e2723;--axis:#8d6e63;--grid:#5d4037;--s:#d4a373;--dim:#c3b1a4}
+body:not([data-theme=plain]){color-scheme:dark}.pl{margin-bottom:6px}.pl div{display:flex;justify-content:space-between;gap:8px}.drift-planks{padding-top:10px!important}
+@media(max-width:800px){.bk-beside{grid-template-columns:1fr!important}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><header><img src="logo.png" alt="CESARops logo"><h1>Nauti-smi</h1><nav id="nav"></nav><span id="msg" class="dim" role="status"></span><label>Design <select id="theme"></select></label></header><main id="m"></main><script>
 const $=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p))a=='class'?e.className=v:a.startsWith('on')?e[a]=v:e.setAttribute(a,v);e.append(...k.filter(x=>x!=null));return e}
 const NS='http://www.w3.org/2000/svg',S=(t,p)=>{const e=document.createElementNS(NS,t);for(const a in p)e.setAttribute(a,p[a]);return e}
 const n=(v,d=0,u='')=>v==null?'not reported':v.toFixed(d)+u
 const M=[['tok_s','Tokens per second',1,''],['util_pct','Core load',0,' %',100],['power_w','Power',0,' W','power_limit_w'],['temp_c','Temperature',0,' °C',100],['core_mhz','Core clock',0,' MHz'],['vram_used_mb','Memory in use',0,' MB','vram_total_mb']]
 let H=[],page='Graphs',hover=null,tok=location.hash.slice(1);if(tok)history.replaceState(0,'',location.pathname)
+const full=c=>M.filter(m=>c[m[0]]!=null).length,order=s=>s.cards.sort((a,b)=>(full(b)>2)-(full(a)>2)) // cards that report little go last
 const nav=()=>document.getElementById('nav').replaceChildren(...['Graphs','Table','Settings'].map(p=>$('button',{'aria-pressed':p==page,onclick:()=>{page=p;nav();draw()}},p)))
 function spark(bdf,[key,label,d,u,max]){
  const c=H.at(-1).cards.find(c=>c.bdf==bdf),v=H.map(s=>s.cards.find(c=>c.bdf==bdf)?.[key]??null),W=300,Y=60
@@ -31,13 +36,51 @@ function spark(bdf,[key,label,d,u,max]){
  svg.onpointerleave=()=>{hover=null;draw()}
  return $('div',{class:'t'},$('div',{class:'dim'},label),$('b',{},n(c[key],d,u)),tip,svg)}
 function graphs(){const s=H.at(-1);return[...s.cards.map(c=>$('section',{class:'card'},$('div',{class:'top'},$('h2',{},c.name),$('span',{class:'dim'},[c.driver,c.bdf,c.pstate,c.pcie&&'PCIe '+c.pcie,c.volt_mv!=null&&c.volt_mv+' mV',c.fan_pct!=null&&'fan '+Math.round(c.fan_pct)+' %'].filter(Boolean).join(' · '))),$('div',{class:'g'},...M.filter(m=>H.some(s=>s.cards.find(x=>x.bdf==c.bdf)?.[m[0]]!=null)).map(m=>spark(c.bdf,m))))),engines(s)]}
+// ---- the dash designs ----
+const T={plain:'Plain',buick:"Buick '73",concept:"Ship's bridge",drift:'Shipwreck'};let theme=new URLSearchParams(location.search).get('theme')||localStorage.getItem('nauti-theme');if(!T[theme])theme='plain'
+const RED={temp_c:.83,power_w:1.02},SHORT={tok_s:'Tokens / s',util_pct:'Load',power_w:'Power',temp_c:'Heat',core_mhz:'Clock',vram_used_mb:'Memory'},was={}
+const has=bdf=>M.filter(m=>H.some(s=>s.cards.find(x=>x.bdf==bdf)?.[m[0]]!=null))
+const many=(k,w)=>k+' '+w+(k==1?'':'s')
+const beat=(t,o='')=>`animation-delay:-${(performance.now()/1000%t).toFixed(2)}s;${o}`
+// value as a share of its scale: a fixed limit where there is one, else the highest value on the page
+function gauge(c,[key,,d,u,max]){const v=c[key],lim=typeof max=='string'?c[max]:max,hi=Math.max(...H.map(s=>s.cards.find(x=>x.bdf==c.bdf)?.[key]||0),1),top=lim||hi,f=v==null?0:v/top,G=key=='vram_used_mb'
+ return{key,name:SHORT[key],f:Math.min(1,Math.max(0,f)),red:v!=null&&f>=(RED[key]||9),from:RED[key]||9,num:v==null?'–':G?(v/1024).toFixed(1):v.toFixed(d),unit:G?'GB':u.trim(),
+ sub:v==null?'not reported':lim?`of ${G?(lim/1024).toFixed(1):lim.toFixed(0)} ${G?'GB':u.trim()}`:`highest ${hi.toFixed(d)}`}}
+const pol=(r,f)=>{const a=(-120+f*240)*Math.PI/180;return[(60+r*Math.sin(a)).toFixed(2),(60-r*Math.cos(a)).toFixed(2)]}
+const arc=(r,a,b)=>`M ${pol(r,a).join(' ')} A ${r} ${r} 0 ${(b-a)*240>180?1:0} 1 ${pol(r,b).join(' ')}`
+const alerts=c=>has(c.bdf).map(m=>gauge(c,m)).filter(g=>g.red).map(g=>`${c.name}: ${g.name.toLowerCase()} ${g.num} ${g.unit}`)
+const sub=c=>$('span',{class:'dim'},[c.driver,c.bdf,c.pstate,c.pcie&&'PCIe '+c.pcie,c.volt_mv!=null&&c.volt_mv+' mV',c.fan_pct!=null&&'fan '+Math.round(c.fan_pct)+' %'].filter(Boolean).join(' · '))
+function trend(c){const m=has(c.bdf).find(m=>m[0]=='tok_s')||M[1],v=H.map(s=>s.cards.find(x=>x.bdf==c.bdf)?.[m[0]]??null),top=Math.max(m[4]===100?100:0,...v.map(x=>x||0),1),W=240,x=i=>v.length<2?W:i*W/(v.length-1),svg=S('svg',{viewBox:'0 0 240 46',preserveAspectRatio:'none',role:'img','aria-label':m[1]})
+ let run=[];const put=()=>{if(run.length>1){const p=run.map(([a,b])=>a.toFixed(1)+','+b.toFixed(1)).join(' ');svg.append(S('polyline',{class:'trend-fill',points:`${run[0][0].toFixed(1)},46 ${p} ${run.at(-1)[0].toFixed(1)},46`}),S('polyline',{class:'trend-line',points:p}))}run=[]}
+ v.forEach((q,i)=>q==null?put():run.push([x(i),44-q/top*40]));put()
+ return[`${m[1]}, last ${Math.max(1,Math.round((H.at(-1).at-H[0].at)/60))} min, top ${top.toFixed(m[2])}${m[3]}`,$('div',{class:'trend'},svg)]}
+function dial(c,m){const g=gauge(c,m),deg=-120+g.f*240,k=c.bdf+m[0],o=was[k]??-120,svg=S('svg',{viewBox:'0 0 120 120',class:'g-svg',role:'img','aria-label':`${g.name} ${g.num} ${g.unit}`}),add=(t,p)=>svg.append(S(t,p))
+ add('circle',{cx:60,cy:60,r:56,class:'g-rim'});add('circle',{cx:60,cy:60,r:49,class:'g-inset'});if(g.from<1)add('path',{d:arc(40,g.from,1),class:'g-band'});add('path',{d:arc(46,0,Math.min(1,g.from)),class:'g-ok'})
+ for(let i=0;i<13;i++){const f=i/12,a=pol(40,f),b=pol(46,f);add('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:f>=g.from?'g-tick in-red':'g-tick'})}
+ const n=S('g',{class:'g-needle'});n.append(S('polygon',{points:'60,15 63.2,60 60,66 56.8,60'}));n.style.transform=`rotate(${o}deg)`;requestAnimationFrame(()=>requestAnimationFrame(()=>n.style.transform=`rotate(${deg}deg)`));was[k]=deg;svg.append(n);add('circle',{cx:60,cy:60,r:6.5,class:'g-hub'});add('circle',{cx:60,cy:60,r:2.4,class:'g-hubpin'})
+ return $('div',{class:g.red?'gauge red':'gauge'},$('div',{class:'g-face'},svg,$('div',{class:'g-read'},$('span',{class:'g-num'},g.num),$('span',{class:'g-unit'},g.unit)),$('div',{class:'g-lamp'})),$('div',{class:'g-lbl'},g.name),$('div',{class:'g-sub'},g.sub))}
+function led(c,m){const g=gauge(c,m),svg=S('svg',{viewBox:'0 0 120 120',class:'segd-svg',role:'img','aria-label':`${g.name} ${g.num} ${g.unit}`})
+ for(const[r,k,t]of[[54,'spin-cw',14],[50,'spin-ccw',22]])svg.append(S('circle',{cx:60,cy:60,r,class:'ring '+k,style:beat(t)}))
+ for(let i=0;i<24;i++)svg.append(S('rect',{x:58.1,y:9,width:3.8,height:11,rx:1.2,class:'seg'+(i<Math.ceil(g.f*24)?' on':'')+(i/24>=g.from?' red':''),transform:`rotate(${(-120+(i+.5)*10).toFixed(1)})`}));svg.append(S('circle',{cx:60,cy:60,r:31,class:'segd-well'}))
+ return $('div',{class:g.red?'segd in-red':'segd'},$('div',{class:'segd-brackets'},...['tl','tr','bl','br'].map(k=>$('span',{class:'bk-c '+k}))),$('div',{class:'segd-face'},svg,$('div',{class:'segd-read'},$('span',{class:'segd-num'},g.num),$('span',{class:'segd-unit'},g.unit))),$('div',{class:'segd-lbl'},g.name),$('div',{class:'segd-sub'},g.sub))}
+const V={
+ buick:s=>s.cards.map(c=>{const[t,g]=trend(c),a=alerts(c);return $('section',{class:'deck'},$('div',{class:'top'},$('h2',{},c.name),sub(c)),$('div',{class:'bk-strip'},...has(c.bdf).map(m=>dial(c,m))),$('div',{class:'bk-beside'},$('div',{class:'bk-trend'},$('div',{class:'bk-trend-h'},t),g),$('div',{class:a.length?'bk-flag red':'bk-flag'},$('span',{class:'bk-lamp'}),$('div',{},$('div',{class:'bk-flag-t'},a.length?'REDLINE':'All clear'),$('div',{class:'bk-flag-s'},a.join(', ')||'heat and power in range')))))}),
+ concept:s=>{const l=Math.max(0,...s.cards.map(c=>c.util_pct||0))/100,a=s.cards.flatMap(alerts);return[$('div',{class:'cp-scan'},$('div',{class:a.length?'sweep in-red':'sweep'},$('div',{class:'sweep-cells'},...Array.from({length:30},(_,i)=>$('span',{class:'kc'+(i<Math.ceil(l*30)?' on':'')}))),$('div',{class:'sweep-light',style:beat(a.length?1.9:5.2)})),$('div',{class:'cp-scan-cap'},$('span',{},'Busiest card'),$('span',{class:'cp-scan-v'},Math.round(l*100)+' %'))),
+  ...s.cards.map(c=>{const[t,g]=trend(c);return $('section',{class:'cp-well'},$('h2',{},c.name),$('div',{class:'cp-well-h'},sub(c)),$('div',{class:'cp-arcs'},...has(c.bdf).map(m=>led(c,m))),$('div',{class:'cp-trend'},$('div',{class:'cp-trend-h'},t),g))}),
+  $('section',{class:'cp-alerts box'},$('div',{class:'cp-alerts-h'},'Red zone'),...(a.length?a.map(x=>$('div',{class:'cp-alert'},x)):[$('div',{class:'cp-clear'},'All clear')]))]},
+ drift:s=>[$('div',{class:'drift-log'},$('div',{class:'drift-log-h'},$('h2',{},"Ship's log"),$('div',{class:'drift-log-stats'},$('span',{},many(s.cards.length,'hull')),$('span',{},many(s.engines.length,'sail')),$('span',{},n(s.cards.reduce((a,c)=>a+(c.power_w||0),0),0,' W'))))),$('div',{class:'drift-fleet',style:'grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));padding:12px 0'},...s.cards.map(c=>{const a=alerts(c),[t,g]=trend(c);return $('article',{class:a.length?'drift-node hot':'drift-node'},$('div',{class:'drift-hd'},$('div',{class:'drift-hull'},$('span',{class:'drift-dot'}),$('h2',{},c.name)),$('span',{class:'drift-state'},a.length?'HOT':c.driver)),
+  $('div',{class:'drift-sails'},$('div',{},sub(c)),...s.engines.filter(e=>e.cards?.includes(c.bdf)).map(e=>$('div',{class:'drift-sail',style:'border-top:4px solid var(--brass)'},$('div',{class:'drift-sail-hd'},$('span',{class:'drift-sail-name'},e.model||e.url),$('span',{class:'drift-sail-tps'},e.kind+', writes '+n(e.tok_s,1,' tok/s')))))),
+  $('div',{class:'drift-planks'},...has(c.bdf).map(m=>{const g=gauge(c,m);return $('div',{class:g.red?'drift-plank hot':'drift-plank'},$('div',{class:'pl'},$('div',{},$('span',{},g.name),$('b',{},g.num+' '+g.unit)),$('span',{class:'dim'},g.sub)),$('div',{class:'bar'},$('div',{class:g.red?'bar-fill over':'bar-fill',style:`width:${(g.f*100).toFixed(1)}%`})))})),
+  $('div',{style:'padding:0 10px 10px'},$('div',{class:'dim'},t),g))}))]}
+const cards=()=>theme=='plain'?graphs():[...V[theme](H.at(-1)),engines(H.at(-1))]
+const pick=document.getElementById('theme');pick.append(...Object.entries(T).map(([k,v])=>$('option',{value:k},v)));const wear=t=>{theme=pick.value=t;document.body.dataset.theme=t;localStorage.setItem('nauti-theme',t);draw()};pick.onchange=()=>wear(pick.value)
 const tab=(h,r)=>$('div',{class:'scroll'},$('table',{},$('tr',{},...h.map((x,i)=>$('th',{class:i?'n':''},x))),...r.map(q=>$('tr',{},...q.map((x,i)=>$('td',{class:i?'n':''},x))))))
-function engines(s){return $('section',{class:'box'},$('h2',{},'Engines'),s.engines.length?tab(['Model','Engine','Writes tok/s','Reads tok/s','Tokens per joule','Busy','Waiting'],s.engines.map(e=>[e.model||e.url,e.kind,n(e.tok_s,1),n(e.prompt_tok_s),n(e.tok_per_joule,2),n(e.running),n(e.waiting)])):$('p',{class:'dim'},'No engine found. Start nvrs-top as root, or add --engine URL.'))}
+function engines(s){return $('section',{class:'box'},$('h2',{},'Engines'),s.engines.length?tab(['Model','Engine','Writes tok/s','Reads tok/s','Tokens per joule','Busy','Waiting'],s.engines.map(e=>[e.model||e.url,e.kind,n(e.tok_s,1),n(e.prompt_tok_s),n(e.tok_per_joule,2),n(e.running),n(e.waiting)])):$('p',{class:'dim'},'No engine found. Start nauti-smi as root, or add --engine URL.'))}
 function table(){const s=H.at(-1);return[$('section',{class:'box'},tab(['Card','Driver',...M.map(m=>m[1])],s.cards.map(c=>[c.name,c.driver,...M.map(m=>n(c[m[0]],m[2],m[3]))]))),engines(s)]}
 async function settings(){const j=await(await fetch('api/settings')).json(),v=j.settings.filter(k=>k.live),b=$('section',{class:'box'},$('h2',{},'Live settings of nvidia_rs'))
  if(!v.length)b.append($('p',{class:'dim'},'nvidia_rs is not loaded, so there is nothing to set.'));else if(!j.control||!tok)b.append($('p',{class:'dim'},'View only. Start with --control and open the full address it prints to change them.'))
- for(const k of v){const i=$('input',{value:k.value,'aria-label':k.name});b.append($('div',{class:'k'},$('b',{},k.name),j.control&&tok?$('span',{},i,' ',$('button',{onclick:async()=>{const r=await(await fetch('api/set',{method:'POST',headers:{'X-Nvrs-Token':tok},body:JSON.stringify({name:k.name,value:i.value})})).json();document.getElementById('msg').textContent=r.done||'Not changed: '+r.error;draw()}},'Set')):$('span',{},k.value),$('span',{class:'dim'},k.about)))}return[b]}
-async function draw(){if(!H.length)return;const p=page,k=p=='Graphs'?graphs():p=='Table'?table():await settings();if(p==page)document.getElementById('m').replaceChildren(...k)}
-async function tick(){try{const s=await(await fetch('api/now')).json();if(s&&s.at!=H.at(-1)?.at){H.push(s);if(H.length>300)H.shift();if(page!='Settings')draw()}}catch{document.getElementById('msg').textContent='nvrs-top does not answer'}}
-(async()=>{H=(await(await fetch('api/history')).json()).slice(-300);nav();draw();setInterval(tick,1000)})()
+ for(const k of v){const i=$('input',{value:k.value,'aria-label':k.name});b.append($('div',{class:'k'},$('b',{},k.name),j.control&&tok?$('span',{},i,' ',$('button',{onclick:async()=>{const r=await(await fetch('api/set',{method:'POST',headers:{'X-Nauti-Token':tok},body:JSON.stringify({name:k.name,value:i.value})})).json();document.getElementById('msg').textContent=r.done||'Not changed: '+r.error;draw()}},'Set')):$('span',{},k.value),$('span',{class:'dim'},k.about)))}return[b]}
+async function draw(){if(!H.length)return;const p=page,k=p=='Graphs'?cards():p=='Table'?table():await settings();if(p==page)document.getElementById('m').replaceChildren(...k)}
+async function tick(){try{const s=await(await fetch('api/now')).json();if(s&&s.at!=H.at(-1)?.at){order(s);H.push(s);if(H.length>300)H.shift();if(page!='Settings')draw()}}catch{document.getElementById('msg').textContent='Nauti-smi does not answer'}}
+(async()=>{H=(await(await fetch('api/history')).json()).slice(-300);H.forEach(order);nav();wear(theme);setInterval(tick,1000)})()
 </script></body></html>

@@ -1863,6 +1863,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
 
 [[package]]
+name = "nauti-smi"
+version = "0.1.0"
+dependencies = [
+ "all-smi",
+ "anyhow",
+ "clap",
+ "crossterm",
+ "nvml-wrapper",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "tiny_http",
+ "ureq",
+]
+
+[[package]]
 name = "nix"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2003,22 +2019,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d2079f4c9b6d2170bfb71c6355734ead6c47da75c179847395c31f9f2f66ede"
 dependencies = [
  "libloading 0.8.9",
-]
-
-[[package]]
-name = "nvrs-top"
-version = "0.1.0"
-dependencies = [
- "all-smi",
- "anyhow",
- "clap",
- "crossterm",
- "nvml-wrapper",
- "ratatui",
- "serde",
- "serde_json",
- "tiny_http",
- "ureq",
 ]
 
 [[package]]

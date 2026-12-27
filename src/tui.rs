@@ -100,7 +100,7 @@ pub fn run(hist: Arc<Mutex<History>>) -> Result<()> {
 fn draw(fr: &mut Frame, a: &App, now: &Snapshot, past: &[Snapshot]) {
     let [top, body, foot] = Layout::vertical([Constraint::Length(1), Constraint::Min(5), Constraint::Length(1)]).areas(fr.area());
     let tab = |n: usize, t: &str| if a.page == n { Span::from(format!(" {t} ")).reversed() } else { Span::from(format!(" {t} ")) };
-    fr.render_widget(Line::from(vec![Span::from("nvrs-top ").bold(), tab(0, "cards"), tab(1, "settings")]), top);
+    fr.render_widget(Line::from(vec![Span::from("nauti-smi ").bold(), tab(0, "cards"), tab(1, "settings")]), top);
     if a.page == 0 { overview(fr, body, a, now, past) } else { settings(fr, body, a) }
     let keys = if a.page == 0 { "up/down card   Tab settings   q quit" } else { "up/down pick   + - change   Enter type   Tab cards   q quit" };
     let foot_text = match &a.typing { Some(t) => format!("new value: {t}_   (Enter sets, Esc leaves it)"), None if a.say.is_empty() => keys.into(), None => format!("{}   |   {keys}", a.say) };
@@ -144,7 +144,7 @@ fn overview(fr: &mut Frame, area: Rect, a: &App, now: &Snapshot, past: &[Snapsho
 
 fn settings(fr: &mut Frame, area: Rect, a: &App) {
     if a.knobs.is_empty() {
-        fr.render_widget(Paragraph::new("nvidia_rs is not loaded, so there are no live settings.\nTo move a card: nvrs-top switch rust CARD   (shows the plan first)").block(Block::bordered()), area);
+        fr.render_widget(Paragraph::new("nvidia_rs is not loaded, so there are no live settings.\nTo move a card: nauti-smi switch rust CARD   (shows the plan first)").block(Block::bordered()), area);
         return;
     }
     let [l, r] = Layout::vertical([Constraint::Min(5), Constraint::Length(6)]).areas(area);

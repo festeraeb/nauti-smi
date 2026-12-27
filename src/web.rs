@@ -12,8 +12,8 @@ pub fn prometheus(s: &Snapshot) -> String {
     let mut metric = |name: &str, help: &str, rows: Vec<(String, Option<f64>)>| {
         let rows: Vec<_> = rows.into_iter().filter_map(|(l, v)| v.map(|v| (l, v))).collect();
         if !rows.is_empty() {
-            o += &format!("# HELP nvrs_{name} {help}\n# TYPE nvrs_{name} gauge\n");
-            rows.iter().for_each(|(l, v)| o += &format!("nvrs_{name}{{{l}}} {v}\n"));
+            o += &format!("# HELP nauti_{name} {help}\n# TYPE nauti_{name} gauge\n");
+            rows.iter().for_each(|(l, v)| o += &format!("nauti_{name}{{{l}}} {v}\n"));
         }
     };
     type Get = fn(&crate::cards::Card) -> Option<f64>;
@@ -81,15 +81,21 @@ pub fn serve(listen: &str, control: bool, hist: Arc<Mutex<History>>) -> Result<(
 
 fn handle(mut rq: Request, hist: &Mutex<History>, tok: Option<&str>) {
     let path = rq.url().split('?').next().unwrap_or("").to_string();
+    if path == "/logo.png" {
+        let r = Response::from_data(&include_bytes!("../assets/logo.png")[..]);
+        let _ = rq.respond(r.with_header("Content-Type: image/png".parse::<Header>().expect("fixed text")));
+        return;
+    }
     let json_t = "application/json";
     let (code, kind, body): (u16, &str, String) = match (rq.method(), path.as_str()) {
         (Method::Get, "/") => (200, "text/html; charset=utf-8", include_str!("page.html").into()),
+        (Method::Get, "/themes.css") => (200, "text/css; charset=utf-8", include_str!("themes.css").into()),
         (Method::Get, "/api/now") => (200, json_t, serde_json::to_string(&hist.lock().unwrap().0.back()).unwrap_or_default()),
         (Method::Get, "/api/history") => (200, json_t, serde_json::to_string(&hist.lock().unwrap().0).unwrap_or_default()),
         (Method::Get, "/api/settings") => (200, json_t, json!({"control": tok.is_some(), "settings": knobs::list()}).to_string()),
         (Method::Get, "/metrics") => (200, "text/plain; version=0.0.4", hist.lock().unwrap().0.back().map(prometheus).unwrap_or_default()),
         (Method::Post, "/api/set") => match tok {
-            Some(t) if head(&rq, "X-Nvrs-Token") == Some(t) => {
+            Some(t) if head(&rq, "X-Nauti-Token") == Some(t) => {
                 let mut s = String::new();
                 let _ = rq.as_reader().take(4096).read_to_string(&mut s);
                 let v: Value = serde_json::from_str(&s).unwrap_or_default();
@@ -98,7 +104,7 @@ fn handle(mut rq: Request, hist: &Mutex<History>, tok: Option<&str>) {
                     Err(e) => (400, json_t, json!({"error": format!("{e:#}")}).to_string()),
                 }
             }
-            _ => (403, json_t, json!({"error": "open the full address that nvrs-top web --control printed"}).to_string()),
+            _ => (403, json_t, json!({"error": "open the full address that nauti-smi web --control printed"}).to_string()),
         },
         _ => (404, json_t, json!({"error": "not here"}).to_string()),
     };
@@ -119,7 +125,7 @@ mod tests {
     fn unknown_readings_are_left_out() {
         let s = Snapshot { cards: vec![Card { bdf: "a".into(), name: "x \"y\"".into(), temp_c: Some(50.0), ..Default::default() }], ..Default::default() };
         let t = prometheus(&s);
-        assert!(t.contains("nvrs_temperature_celsius{card=\"a\",name=\"x \\\"y\\\"\",driver=\"\"} 50"));
+        assert!(t.contains("nauti_temperature_celsius{card=\"a\",name=\"x \\\"y\\\"\",driver=\"\"} 50"));
         assert!(!t.contains("power_watts"));
     }
 }

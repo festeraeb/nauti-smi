@@ -75,7 +75,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Change a live setting: nvrs-top set gp10x_boost3_power_w 120
+    /// Change a live setting: nauti-smi set gp10x_boost3_power_w 120
     Set {
         name: String,
         value: String,
@@ -143,7 +143,7 @@ fn watch(mut s: Sampler, every: f64) -> Arc<Mutex<History>> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let key = std::env::var("NVRS_ENGINE_KEY").ok().filter(|k| !k.is_empty());
+    let key = std::env::var("NAUTI_ENGINE_KEY").ok().filter(|k| !k.is_empty());
     let sampler = || Sampler::new(cli.engine.clone(), key.clone());
     match cli.cmd.unwrap_or(Cmd::Top) {
         Cmd::Top => tui::run(watch(sampler(), cli.interval))?,

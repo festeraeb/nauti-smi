@@ -1,9 +1,10 @@
 [package]
-name = "nvrs-top"
+name = "nauti-smi"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
+repository = "https://github.com/festeraeb/nauti-smi"
 description = "Monitor and switchboard for NVIDIA cards on nvdriver (nvidia_rs) and on the stock driver: sensors, tokens per second, tokens per joule, clock and power knobs, driver switching. Terminal, web page, JSON and Prometheus."
 
 [dependencies]

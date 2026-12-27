@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 /// Where `switch` notes the file it loaded: the kernel keeps the settings but not their explanations.
-pub const MODULE_NOTE: &str = "/run/nvrs-top.module";
+pub const MODULE_NOTE: &str = "/run/nauti-smi.module";
 const DIR: &str = "/sys/module/nvidia_rs/parameters";
 
 #[derive(Serialize, Clone, Debug)]
@@ -61,7 +61,7 @@ pub fn set(name: &str, value: &str, force: bool) -> Result<String> {
     let p = PathBuf::from(DIR).join(name);
     let Ok(m) = fs::metadata(&p) else { bail!("the loaded driver has no setting {name} (is nvidia_rs loaded?)") };
     if m.permissions().mode() & 0o200 == 0 {
-        bail!("{name} is fixed when the driver is loaded; use: nvrs-top switch rust CARD --param {name}={value}");
+        bail!("{name} is fixed when the driver is loaded; use: nauti-smi switch rust CARD --param {name}={value}");
     }
     if careful(name) && !force {
         bail!("{name} can corrupt memory or hang the card; add --force if you mean it");
@@ -77,7 +77,7 @@ fn profile_path(name: &str) -> Result<PathBuf> {
         bail!("profile names: letters, digits, - and _");
     }
     let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).context("no home folder")?;
-    Ok(base.join("nvrs-top").join(format!("{name}.json")))
+    Ok(base.join("nauti-smi").join(format!("{name}.json")))
 }
 
 pub fn save(name: &str) -> Result<String> {
