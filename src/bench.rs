@@ -56,6 +56,9 @@ pub fn run(url: &str, model: Option<String>, tokens: u32, prompt_words: usize, b
     let stop = Arc::new(AtomicBool::new(false));
     let s2 = stop.clone();
     let meter = std::thread::spawn(move || {
+        if bdfs.is_empty() {
+            return (vec![], 0.0); // reading the cards opens them, and this program would keep its own `best` from switching
+        }
         let s = Sampler::new(vec![], None);
         let (mut w, mut t) = (vec![], 0f64);
         while !s2.load(Ordering::Relaxed) {

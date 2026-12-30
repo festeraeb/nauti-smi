@@ -212,7 +212,8 @@ impl Best {
     /// Switches, then asks the engine one question. Whatever fails, the cards go back to the fallback.
     fn go(&mut self, n: &str) -> Result<()> {
         if self.is_on(n) {
-            return Ok(());
+            self.state.trying = None; // a run that was cut off after its switch leaves its mark
+            return self.save();
         }
         self.to_fallback()?;
         if n == self.config.fallback {
