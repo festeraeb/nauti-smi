@@ -226,6 +226,12 @@ impl Best {
             bench::run(&self.config.url, self.config.model.clone(), 8, 20, vec![], self.key.clone()).map(|_| ())
         });
         if let Err(e) = r {
+            if self.is_on(&self.config.fallback) {
+                // refused before anything changed (a program had the cards): that says nothing about the setup
+                self.state.trying = None;
+                self.save()?;
+                bail!("{n} was not switched on ({e:#}); the cards stayed on {}", self.config.fallback);
+            }
             self.state.failed.insert(n.into(), format!("{e:#}"));
             self.save()?;
             self.to_fallback().with_context(|| format!("{n} failed ({e:#}), and so did the way back"))?;
@@ -341,6 +347,20 @@ mod tests {
         run(&mut s, "3");
         look_back(&mut s, "4", 21 * DAY);
         assert_eq!(choose(&cfg(), &s, "k").0, "stock");
+    }
+    #[test]
+    fn a_refused_switch_is_no_failure_a_broken_one_is() {
+        // no such cards here: driver_of says "none" for both, so the drivers in the test are "none" and "x"
+        let dir = std::env::temp_dir().join(format!("nauti-best-{}", std::process::id()));
+        let open = |fallback_driver: &str| Best {
+            config: serde_json::from_str(&format!(r#"{{"url":"http://127.0.0.1:1","fallback":"stock","setups":{{
+                "stock":{{"cards":{{"no-card":"{fallback_driver}"}}}},"rust":{{"on":"false","off":"true","cards":{{"no-card":"x"}}}}}}}}"#)).unwrap(),
+            state: State::default(), file: dir.join("s.json"), key: None };
+        let mut b = open(&driver_of("no-card"));
+        assert!(b.go("rust").is_err() && b.state.failed.is_empty() && b.state.trying.is_none());
+        let mut b = open("other"); // the cards are on neither: the way back is tried and reported
+        assert!(b.go("rust").is_err());
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn the_same_boot_is_no_crash() {

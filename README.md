@@ -27,6 +27,24 @@ Run it as root to see which engine uses which card and to change settings.
 - Tokens per joule = tokens per second / watts of the cards the engine uses. The whole card counts, idle power included.
 - An engine without a counter is listed with empty rates. `bench` can still time it.
 
+## Best driver for this machine
+
+`nauti-smi best` measures setups (a driver with its settings) and uses the fastest one. The setups are in `/etc/nauti-smi/setups.json`, which only root may write:
+
+```json
+{ "url": "http://127.0.0.1:8001", "fallback": "stock", "margin": 0.02,
+  "setups": {
+    "stock": { "about": "NVIDIA's driver", "cards": { "0000:01:00.0": "nvidia" } },
+    "rust":  { "about": "nvidia_rs", "cards": { "0000:01:00.0": "nvidia_rs" },
+               "on":  "nauti-smi switch rust 0000:01:00.0 --module /opt/nvidia_rs.ko --yes",
+               "off": "nauti-smi switch stock 0000:01:00.0 --yes" } } }
+```
+
+- `best test stock rust` switches, sends real requests and writes down how fast each one reads and writes. Without a name it measures the setup in use.
+- `best` shows the numbers and the choice: the least time for 1000 tokens read and 250 written, and only if it beats the fallback by the margin.
+- `best apply` switches to the choice and asks the engine one question. If that fails, the cards go back to the fallback. Run it from a systemd unit at start, with `best leave` as its `ExecStop`.
+- A setup is set aside until it is tested again when its check fails, when the machine goes down during the switch, or when it goes down twice in a week while the setup is in use. Numbers from another kernel do not count.
+
 ## Designs
 The web page has four designs: Plain, Buick '73, Ship's bridge and Shipwreck. Pick one at the top right. They come from our [Nauti-Monitor](https://github.com/festeraeb/Nauti-Monitor) dash.
 
