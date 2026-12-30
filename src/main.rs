@@ -1,4 +1,5 @@
 mod bench;
+mod best;
 mod cards;
 mod engines;
 mod knobs;
@@ -108,6 +109,28 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Measure drivers and settings on this machine and use the best one, with the stock driver as the way back
+    Best {
+        /// the setups: their commands and cards
+        #[arg(long, default_value = "/etc/nauti-smi/setups.json")]
+        config: std::path::PathBuf,
+        #[arg(long, default_value = "/var/lib/nauti-smi/best.json")]
+        state: std::path::PathBuf,
+        #[command(subcommand)]
+        what: Option<BestCmd>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BestCmd {
+    /// What was measured, and what is best (the default)
+    Show,
+    /// Measure setups with real requests, by name; without a name the one in use. Other setups are switched on and back
+    Test { names: Vec<String> },
+    /// Switch to the best setup; for the start of the machine
+    Apply,
+    /// Note an orderly shutdown
+    Leave,
 }
 
 #[derive(Subcommand)]
@@ -189,6 +212,15 @@ fn main() -> Result<()> {
         Cmd::Profile { what: Profile::Apply { name } } => {
             let v = knobs::apply(&name)?;
             println!("{}", if v.is_empty() { "all settings are as saved".into() } else { v.join("\n") });
+        }
+        Cmd::Best { config, state, what } => {
+            let mut b = best::Best::open(&config, &state, key)?;
+            match what.unwrap_or(BestCmd::Show) {
+                BestCmd::Show => b.show(),
+                BestCmd::Test { names } => b.test(names)?,
+                BestCmd::Apply => b.apply()?,
+                BestCmd::Leave => b.leave()?,
+            }
         }
         Cmd::Switch { to, card, module, firmware, param, yes, force } => {
             // sysfs only: an open libnvidia-ml would itself keep the card busy
