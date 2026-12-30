@@ -4,7 +4,7 @@
 use crate::{bench, cards::driver_of};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Write, os::unix::fs::MetadataExt, path::Path, process::Command, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::BTreeMap, fs, io::Write, os::unix::fs::MetadataExt, path::Path, process::Command, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
 const DAY: u64 = 86_400;
 /// So many times may the machine go down while a setup runs, within a week, before it is set aside.
@@ -20,7 +20,13 @@ pub struct Config {
     /// how much faster than the fallback a setup must be, 0.02 = 2 %
     #[serde(default = "margin")]
     pub margin: f64,
+    /// how long the engine may take after a switch until it answers
+    #[serde(default = "ready")]
+    pub ready_s: u64,
     pub setups: BTreeMap<String, Setup>,
+}
+fn ready() -> u64 {
+    180
 }
 fn margin() -> f64 {
     0.02
@@ -176,10 +182,22 @@ impl Best {
         Ok(())
     }
 
-    /// Three real requests; the middle one counts. The first of all may load the model and is not counted.
+    /// One short question, asked again until it is answered: after a switch the engine is still starting.
+    fn answers(&self) -> Result<()> {
+        let end = Instant::now() + Duration::from_secs(self.config.ready_s);
+        loop {
+            match bench::run(&self.config.url, self.config.model.clone(), 8, 20, vec![], self.key.clone()) {
+                Ok(_) => return Ok(()),
+                Err(e) if Instant::now() >= end => return Err(e.context(format!("no answer in {} s", self.config.ready_s))),
+                Err(_) => std::thread::sleep(Duration::from_secs(3)),
+            }
+        }
+    }
+
+    /// Three real requests; the middle one counts. One before them may load the model and is not counted.
     fn measure(&self) -> Result<Score> {
         let ask = |tokens, words| bench::run(&self.config.url, self.config.model.clone(), tokens, words, vec![], self.key.clone());
-        ask(8, 20)?;
+        self.answers()?;
         let (mut r, mut w) = (vec![], vec![]);
         for _ in 0..3 {
             let x = ask(250, 400)?;
@@ -223,9 +241,7 @@ impl Best {
         self.state.trying = Some(mark.clone());
         self.save()?;
         let on = self.config.setups[n].on.clone().unwrap_or_default();
-        let r = Self::sh(&on).and_then(|()| if self.is_on(n) { Ok(()) } else { bail!("the cards are not on {n}") }).and_then(|()| {
-            bench::run(&self.config.url, self.config.model.clone(), 8, 20, vec![], self.key.clone()).map(|_| ())
-        });
+        let r = Self::sh(&on).and_then(|()| if self.is_on(n) { Ok(()) } else { bail!("the cards are not on {n}") }).and_then(|()| self.answers());
         if let Err(e) = r {
             if self.is_on(&self.config.fallback) {
                 // refused before anything changed (a program had the cards): that says nothing about the setup
@@ -354,7 +370,7 @@ mod tests {
         // no such cards here: driver_of says "none" for both, so the drivers in the test are "none" and "x"
         let dir = std::env::temp_dir().join(format!("nauti-best-{}", std::process::id()));
         let open = |fallback_driver: &str| Best {
-            config: serde_json::from_str(&format!(r#"{{"url":"http://127.0.0.1:1","fallback":"stock","setups":{{
+            config: serde_json::from_str(&format!(r#"{{"url":"http://127.0.0.1:1","ready_s":0,"fallback":"stock","setups":{{
                 "stock":{{"cards":{{"no-card":"{fallback_driver}"}}}},"rust":{{"on":"false","off":"true","cards":{{"no-card":"x"}}}}}}}}"#)).unwrap(),
             state: State::default(), file: dir.join("s.json"), key: None };
         let mut b = open(&driver_of("no-card"));
