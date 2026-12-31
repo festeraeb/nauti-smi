@@ -5,13 +5,14 @@ edition = "2021"
 license = "MIT"
 publish = false
 repository = "https://github.com/festeraeb/nauti-smi"
-description = "Monitor and switchboard for NVIDIA cards on nvdriver (nvidia_rs) and on the stock driver: sensors, tokens per second, tokens per joule, clock and power knobs, driver switching. Terminal, web page, JSON and Prometheus."
+description = "Monitor for NVIDIA and AMD cards and switchboard for nvdriver (nvidia_rs): sensors, tokens per second, tokens per joule, clock and power knobs, driver switching. Terminal, web page, JSON and Prometheus."
 
 [dependencies]
 all-smi = { version = "0.31", default-features = false }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 crossterm = "0.29"
+libc = "0.2"
 nvml-wrapper = "0.13.0"
 ratatui = "0.30"
 serde = { version = "1", features = ["derive"] }

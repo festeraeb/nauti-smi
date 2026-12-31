@@ -122,9 +122,9 @@ fn overview(fr: &mut Frame, area: Rect, a: &App, now: &Snapshot, past: &[Snapsho
     fr.render_widget(Table::new(rows, w).header(Row::new(["#", "card", "driver", "temp", "power", "core", "mem", "load", "memory", "P", "PCIe", "tok/s", "tok/J"]).dim()).block(Block::bordered().title(" cards ")), t);
     let er = now.engines.iter().map(|r| {
         let e = &r.engine;
-        Row::new(vec![e.model.clone(), e.kind.clone(), e.url.trim_start_matches("http://").into(), f(e.tok_s, 1, ""), f(e.prompt_tok_s, 0, ""), f(r.tok_per_joule, 2, ""), f(e.running, 0, ""), f(e.waiting, 0, "")])
+        Row::new(vec![e.name().to_string(), e.label(), e.url.trim_start_matches("http://").into(), f(e.tok_s, 1, ""), f(e.prompt_tok_s, 0, ""), f(r.tok_per_joule, 2, ""), e.busy(), f(e.waiting, 0, "")])
     });
-    let ew = [30, 10, 20, 8, 8, 7, 5, 5].map(Constraint::Length);
+    let ew = [30, 22, 20, 8, 8, 7, 5, 5].map(Constraint::Length);
     let title = if now.engines.is_empty() { " engines: none found (try --engine URL, or run as root) " } else { " engines " };
     fr.render_widget(Table::new(er, ew).header(Row::new(["model", "engine", "address", "writes/s", "reads/s", "tok/J", "busy", "wait"]).dim()).block(Block::bordered().title(title)), e);
     let Some(c) = now.cards.get(a.card) else { return };

@@ -2,14 +2,37 @@
 //!
 //! llama.cpp adds to its `/metrics` counters only when a request ends, so a long answer would read as
 //! 0 tok/s and then as a spike. Its `/slots` list counts while it writes, so that one is asked first.
+//!
+//! Lemonade starts engines and passes requests on to them. It is asked which models it has loaded and at which
+//! address each engine is, so an engine's row can carry the name that people ask Lemonade for.
+use crate::cards::norm_bdf;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
     fs,
     io::Read,
+    net::{IpAddr, SocketAddr},
     time::{Duration, Instant},
 };
+
+/// A model that a Lemonade server has loaded, as it tells itself.
+#[derive(Serialize, Clone, Default, Debug, PartialEq)]
+pub struct Lemonade {
+    /// address of the Lemonade server
+    pub url: String,
+    /// the name to ask Lemonade for
+    pub model: String,
+    /// how Lemonade runs it: llamacpp, flm, ...
+    pub recipe: String,
+    /// llm, embedding, ...
+    pub kind: String,
+    /// cpu, gpu, npu
+    pub device: String,
+    pub busy: Option<bool>,
+    #[serde(skip)]
+    pub backend: String,
+}
 
 #[derive(Serialize, Clone, Default, Debug)]
 pub struct Engine {
@@ -26,6 +49,35 @@ pub struct Engine {
     pub running: Option<f64>,
     pub waiting: Option<f64>,
     pub tokens_total: Option<f64>,
+    /// set when a Lemonade server runs this engine
+    pub lemonade: Option<Lemonade>,
+}
+
+impl Engine {
+    /// The name people use: Lemonade's when it serves the model, else the engine's own.
+    pub fn name(&self) -> &str {
+        self.lemonade.as_ref().map_or(&self.model, |l| &l.model)
+    }
+    pub fn label(&self) -> String {
+        if self.lemonade.is_some() { format!("{} via Lemonade", self.kind) } else { self.kind.clone() }
+    }
+    /// Requests in work; Lemonade tells only whether there are any.
+    pub fn busy(&self) -> String {
+        match (self.running, self.lemonade.as_ref().and_then(|l| l.busy)) {
+            (Some(n), _) => format!("{n:.0}"),
+            (None, Some(b)) => if b { "yes" } else { "no" }.into(),
+            _ => "-".into(),
+        }
+    }
+}
+
+/// A program found on this machine.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Found {
+    pid: u32,
+    url: String,
+    cards: Vec<String>,
+    lemonade: bool,
 }
 
 #[derive(Default)]
@@ -42,7 +94,7 @@ pub struct Engines {
     extra: Vec<String>,
     key: Option<String>,
     last: HashMap<String, Last>,
-    found: Vec<(u32, u16, Vec<String>)>,
+    found: Vec<Found>,
     found_at: Option<Instant>,
 }
 
@@ -80,8 +132,22 @@ pub fn slot_counts(v: &Value) -> Vec<(i64, i64, f64)> {
         .collect()
 }
 
-/// Inode -> port of everything that listens on TCP.
-fn listeners() -> HashMap<u64, u16> {
+/// Where to reach a program that listens on this address of /proc/net/tcp or tcp6, such as "0100007F:1F41".
+fn listen_addr(hex: &str) -> Option<String> {
+    let (a, port) = hex.rsplit_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    // the kernel prints each group of four bytes as a number in the machine's own order
+    let b: Vec<u8> = (0..a.len() / 8).filter_map(|i| u32::from_str_radix(a.get(i * 8..i * 8 + 8)?, 16).ok()).flat_map(u32::to_ne_bytes).collect();
+    let ip: IpAddr = match b.len() {
+        4 => <[u8; 4]>::try_from(b).ok()?.into(),
+        16 => IpAddr::from(<[u8; 16]>::try_from(b).ok()?).to_canonical(),
+        _ => return None,
+    };
+    Some(if ip.is_unspecified() { format!("127.0.0.1:{port}") } else { SocketAddr::new(ip, port).to_string() })
+}
+
+/// Inode -> address of everything that listens on TCP.
+fn listeners() -> HashMap<u64, String> {
     ["/proc/net/tcp", "/proc/net/tcp6"]
         .iter()
         .filter_map(|p| fs::read_to_string(p).ok())
@@ -91,7 +157,7 @@ fn listeners() -> HashMap<u64, u16> {
                 .filter_map(|l| {
                     let f: Vec<&str> = l.split_whitespace().collect();
                     (f.get(3) == Some(&"0A")).then_some(())?;
-                    Some((f.get(9)?.parse().ok()?, u16::from_str_radix(f[1].rsplit(':').next()?, 16).ok()?))
+                    Some((f.get(9)?.parse().ok()?, listen_addr(f[1])?))
                 })
                 .collect::<Vec<_>>()
         })
@@ -104,35 +170,113 @@ pub fn node_index(path: &str) -> Option<usize> {
     r.strip_prefix("-rs-rmapi-gpu").or_else(|| r.strip_prefix("-rs-gpu")).unwrap_or(r).parse().ok()
 }
 
-fn port_arg(args: &[String]) -> Option<u16> {
-    args.iter().enumerate().find_map(|(i, a)| a.strip_prefix("--port=").map(str::to_string).or_else(|| (a == "--port").then(|| args.get(i + 1).cloned()).flatten())).and_then(|p| p.parse().ok())
+/// Value of `--name VALUE` or `--name=VALUE`.
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter().enumerate().find_map(|(i, a)| match a.strip_prefix(name)? {
+        "" => args.get(i + 1).cloned(),
+        r => r.strip_prefix('=').map(str::to_string),
+    })
+}
+
+/// Address from the command line, for a program whose sockets this user may not see.
+fn addr_arg(args: &[String], port: Option<u16>) -> Option<String> {
+    let port = arg(args, "--port").and_then(|p| p.parse().ok()).or(port)?;
+    let host = arg(args, "--host").filter(|h| !["0.0.0.0", "::", "localhost", "*", ""].contains(&h.as_str())).unwrap_or("127.0.0.1".into());
+    Some(if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") })
+}
+
+fn is_lemonade(args: &[String]) -> bool {
+    args.first().and_then(|a| a.rsplit('/').next()).is_some_and(|n| ["lemond", "lemonade-server", "lemonade-router"].contains(&n))
+}
+
+/// AMD card and its memory in KiB that an open file of /dev/dri uses, from the file's fdinfo.
+fn amd_use(fdinfo: &str) -> Option<(String, u64)> {
+    let get = |k: &str| fdinfo.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(':').map(str::trim));
+    if get("drm-driver")? != "amdgpu" {
+        return None;
+    }
+    let kib = ["drm-memory-vram", "drm-total-vram"].iter().filter_map(|k| get(k)?.split(' ').next()?.parse().ok()).max();
+    Some((norm_bdf(get("drm-pdev")?), kib.unwrap_or(0)))
+}
+
+/// ROCm opens every AMD card, also those it leaves alone. When some hold more than 64 MiB, only those count.
+fn amd_cards(uses: &[(String, u64)]) -> Vec<String> {
+    let big = uses.iter().any(|u| u.1 > 65536);
+    uses.iter().filter(|u| !big || u.1 > 65536).map(|u| u.0.clone()).collect()
+}
+
+/// Address of a server without the parts that vary: "http://localhost:8001/v1/" -> "http://127.0.0.1:8001".
+pub fn base(url: &str) -> String {
+    url.trim_end_matches('/').trim_end_matches("/v1").trim_end_matches("/api").replace("//localhost", "//127.0.0.1")
+}
+
+/// One address for each port: a program that listens on 127.0.0.1, ::1 and the network is still one engine.
+fn one_per_port(addrs: impl IntoIterator<Item = String>) -> Vec<String> {
+    let port = |a: &str| a.rsplit(':').next().and_then(|p| p.parse::<u16>().ok()).unwrap_or(0);
+    let mut v: Vec<String> = addrs.into_iter().collect();
+    v.sort_by_key(|a| (port(a), !a.starts_with("127."), a.starts_with('['), a.clone()));
+    v.dedup_by_key(|a| port(a));
+    v
+}
+
+/// Lemonade can have more ports open, also tunnels to other Lemonade servers. Its own is the one it was told, or 13305.
+fn lemonade_addr(addrs: Vec<String>, args: &[String]) -> Option<String> {
+    let port = arg(args, "--port").unwrap_or("13305".into());
+    let own = addrs.iter().find(|a| a.rsplit(':').next() == Some(&port)).cloned();
+    own.or_else(|| addrs.into_iter().next())
+}
+
+/// The models in Lemonade's answer to /api/v1/health; None when this is not Lemonade.
+/// Cloud models are left out: no card and no engine of ours runs them.
+fn lemonade_models(url: &str, v: &Value) -> Option<Vec<Lemonade>> {
+    let s = |m: &Value, k: &str| m[k].as_str().unwrap_or("").to_string();
+    Some(v["all_models_loaded"].as_array()?.iter().filter(|m| m["recipe"] != "cloud" && m["device"] != "cloud").map(|m| Lemonade { url: url.into(), model: s(m, "model_name"), recipe: s(m, "recipe"), kind: s(m, "type"), device: s(m, "device"), busy: m["is_busy"].as_bool(), backend: base(&s(m, "backend_url")) }).collect())
+}
+
+/// Puts Lemonade's names on the engines it runs. A model whose engine is not in the list gets a row of its own.
+/// The engine addresses Lemonade gives hold only on its own machine, so for another machine (`local` false) none is matched.
+fn attach(out: &mut Vec<Engine>, models: Vec<Lemonade>, local: bool) {
+    for m in models {
+        match out.iter_mut().find(|e| local && e.lemonade.is_none() && !m.backend.is_empty() && e.url == m.backend) {
+            Some(e) => e.lemonade = Some(m),
+            None => out.push(Engine { url: m.url.clone(), kind: m.recipe.clone(), lemonade: Some(m), ..Default::default() }),
+        }
+    }
 }
 
 /// Programs that hold a card (or are a known server by name) and listen on a port.
-fn discover(card_of: &dyn Fn(usize, bool) -> Option<String>) -> Vec<(u32, u16, Vec<String>)> {
+fn discover(card_of: &dyn Fn(usize, bool) -> Option<String>) -> Vec<Found> {
     let ports = listeners();
     let mut out = vec![];
     for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else { continue };
         let args: Vec<String> = fs::read(e.path().join("cmdline")).map(|b| String::from_utf8_lossy(&b).split('\0').map(str::to_string).collect()).unwrap_or_default();
-        let known = args.iter().take(4).any(|a| ["llama-server", "vllm", "sglang", "text-generation", "lemonade-burn-server", "koboldcpp"].iter().any(|k| a.contains(k)));
-        let (mut cards, mut lis) = (HashSet::new(), HashSet::new());
+        let lemonade = is_lemonade(&args);
+        let known = lemonade || args.iter().take(4).any(|a| ["llama-server", "vllm", "sglang", "text-generation", "lemonade-burn-server", "koboldcpp"].iter().any(|k| a.contains(k)));
+        let (mut cards, mut lis, mut amd) = (HashSet::new(), vec![], vec![]);
         for fd in fs::read_dir(e.path().join("fd")).into_iter().flatten().flatten() {
             let Ok(t) = fs::read_link(fd.path()) else { continue };
             let t = t.to_string_lossy();
             if let Some(i) = node_index(&t) {
                 cards.extend(card_of(i, t.contains("-rs-")));
+            } else if t.starts_with("/dev/dri/") {
+                amd.extend(fs::read_to_string(e.path().join("fdinfo").join(fd.file_name())).ok().and_then(|t| amd_use(&t)));
             } else if let Some(p) = t.strip_prefix("socket:[").and_then(|r| r.trim_end_matches(']').parse().ok()).and_then(|i: u64| ports.get(&i)) {
-                lis.insert(*p);
+                lis.push(p.clone());
             }
         }
         if lis.is_empty() && known {
-            lis.extend(port_arg(&args));
+            lis.extend(addr_arg(&args, lemonade.then_some(13305)));
         }
+        lis = one_per_port(lis);
+        if lemonade {
+            lis = lemonade_addr(lis, &args).into_iter().collect();
+        }
+        cards.extend(amd_cards(&amd));
         if known || !cards.is_empty() {
             let mut c: Vec<String> = cards.into_iter().collect();
             c.sort();
-            out.extend(lis.into_iter().map(|p| (pid, p, c.clone())));
+            out.extend(lis.into_iter().map(|a| Found { pid, url: format!("http://{a}"), cards: c.clone(), lemonade }));
         }
     }
     out.sort();
@@ -154,16 +298,34 @@ impl Engines {
         Some(s)
     }
 
+    fn lemonade(&self, url: &str) -> Option<Vec<Lemonade>> {
+        lemonade_models(url, &serde_json::from_str(&self.get(&format!("{url}/api/v1/health"))?).ok()?)
+    }
+
     pub fn sample(&mut self, card_of: &dyn Fn(usize, bool) -> Option<String>) -> Vec<Engine> {
         if self.found_at.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
             self.found = discover(card_of);
             self.found_at = Some(Instant::now());
         }
-        let mut todo: Vec<(String, Option<u32>, Vec<String>)> = self.found.iter().map(|(p, port, c)| (format!("http://127.0.0.1:{port}"), Some(*p), c.clone())).collect();
+        let mut todo: Vec<(String, Option<u32>, Vec<String>)> = self.found.iter().filter(|f| !f.lemonade).map(|f| (f.url.clone(), Some(f.pid), f.cards.clone())).collect();
+        let mut served = vec![];
+        for f in self.found.iter().filter(|f| f.lemonade) {
+            let Some(models) = self.lemonade(&f.url) else { continue };
+            for m in models.iter().filter(|m| m.backend.starts_with("http://")) {
+                if !todo.iter().any(|t| t.0 == m.backend) {
+                    todo.push((m.backend.clone(), None, vec![]));
+                }
+            }
+            served.push((models, true));
+        }
         for u in &self.extra {
-            let u = u.trim_end_matches('/').trim_end_matches("/v1").to_string();
-            if !todo.iter().any(|t| t.0 == u) {
-                todo.push((u, None, vec![]));
+            let u = base(u);
+            if todo.iter().any(|t| t.0 == u) || self.found.iter().any(|f| f.url == u) {
+                continue;
+            }
+            match self.lemonade(&u) {
+                Some(models) => served.push((models, false)),
+                None => todo.push((u, None, vec![])),
             }
         }
         let mut out = vec![];
@@ -213,6 +375,7 @@ impl Engines {
             self.last.insert(url, last);
             out.push(e);
         }
+        served.into_iter().for_each(|(m, local)| attach(&mut out, m, local));
         out
     }
 }
@@ -241,8 +404,80 @@ mod tests {
     #[test]
     fn ports() {
         let a = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
-        assert_eq!(port_arg(&a("x --port 8001")), Some(8001));
-        assert_eq!(port_arg(&a("x --port=8002")), Some(8002));
-        assert_eq!(port_arg(&a("x --port")), None);
+        let at = |s: &str| addr_arg(&a(s), None);
+        assert_eq!(at("x --port 8001").as_deref(), Some("127.0.0.1:8001"));
+        assert_eq!(at("x --port=8002 --host 0.0.0.0").as_deref(), Some("127.0.0.1:8002"));
+        assert_eq!(at("x --host 192.0.2.7 --port 8002").as_deref(), Some("192.0.2.7:8002"));
+        assert_eq!(at("x --port"), None);
+        assert_eq!(addr_arg(&a("lemond"), Some(13305)).as_deref(), Some("127.0.0.1:13305"));
+    }
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn listening_addresses() {
+        assert_eq!(listen_addr("0100007F:1F41").as_deref(), Some("127.0.0.1:8001"));
+        assert_eq!(listen_addr("00000000:1F41").as_deref(), Some("127.0.0.1:8001"));
+        assert_eq!(listen_addr("070200C0:33F9").as_deref(), Some("192.0.2.7:13305"));
+        assert_eq!(listen_addr("00000000000000000000000000000000:1F41").as_deref(), Some("127.0.0.1:8001"));
+        assert_eq!(listen_addr("00000000000000000000000001000000:1F41").as_deref(), Some("[::1]:8001"));
+        assert_eq!(listen_addr("0000000000000000FFFF0000070200C0:1F41").as_deref(), Some("192.0.2.7:8001"));
+        assert_eq!(listen_addr("nonsense"), None);
+    }
+    #[test]
+    fn amd_card_of_a_program() {
+        let t = "pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t7\ndrm-pdev:\t0000:3D:00.0\ndrm-memory-vram:\t9259564 KiB\ndrm-total-vram:\t9259564 KiB\n";
+        assert_eq!(amd_use(t), Some(("0000:3d:00.0".into(), 9259564)));
+        assert_eq!(amd_use(&t.replace("amdgpu", "i915")), None);
+        let u = |b: &str, k| (b.to_string(), k);
+        assert_eq!(amd_cards(&[u("a", 9_000_000), u("b", 2048)]), ["a"]);
+        assert_eq!(amd_cards(&[u("a", 0), u("b", 2048)]), ["a", "b"], "nothing loaded yet: every open card");
+    }
+    /// A small server that answers fixed paths, for as long as the test runs.
+    fn fake(answers: Vec<(&'static str, String)>) -> String {
+        let s = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", s.server_addr());
+        std::thread::spawn(move || for r in s.incoming_requests() {
+            let hit = answers.iter().find(|a| a.0 == r.url()).map(|a| a.1.clone());
+            let code = if hit.is_some() { 200 } else { 404 };
+            let _ = r.respond(tiny_http::Response::from_string(hit.unwrap_or_default()).with_status_code(code));
+        });
+        url
+    }
+    #[test]
+    fn lemonade_names_its_engines() {
+        let engine = fake(vec![("/metrics", "llamacpp:tokens_predicted_total 5\n".into()), ("/v1/models", json!({"data":[{"id":"/models/file.gguf"}]}).to_string())]);
+        let health = json!({"all_models_loaded": [
+            {"model_name": "Chat-Model", "backend_url": format!("{engine}/v1"), "recipe": "llamacpp", "type": "llm", "device": "gpu", "is_busy": false},
+            {"model_name": "Embedder", "backend_url": "http://127.0.0.1:1/v1", "recipe": "flm", "type": "embedding", "device": "npu", "is_busy": true}]});
+        let lem = fake(vec![("/api/v1/health", health.to_string())]);
+        let names = |v: &[Engine]| v.iter().map(|e| (e.name().to_string(), e.label(), e.busy())).collect::<Vec<_>>();
+        let row = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+
+        // on this machine: the engine is read itself and gets Lemonade's name
+        let mut here = Engines::new(vec![lem.clone()], None);
+        here.found = vec![Found { pid: 1, url: lem.clone(), cards: vec![], lemonade: true }];
+        here.found_at = Some(Instant::now());
+        let v = here.sample(&|_, _| None);
+        assert_eq!(names(&v), [row("Chat-Model", "llama.cpp via Lemonade", "no"), row("Embedder", "flm via Lemonade", "yes")]);
+        assert_eq!((v[0].url.as_str(), v[0].model.as_str(), v[0].tokens_total), (engine.as_str(), "file.gguf", Some(5.0)));
+
+        // on another machine: its engine addresses mean nothing here, so nothing is matched or asked
+        let mut far = Engines::new(vec![format!("{lem}/api/v1")], None);
+        far.found_at = Some(Instant::now());
+        let v = far.sample(&|_, _| None);
+        assert_eq!(names(&v), [row("Chat-Model", "llamacpp via Lemonade", "no"), row("Embedder", "flm via Lemonade", "yes")]);
+        assert!(v.iter().all(|e| e.url == lem && e.tok_s.is_none() && e.cards.is_empty()));
+    }
+    #[test]
+    fn lemonade_programs() {
+        let a = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
+        let lis = one_per_port(a("[::1]:13305 192.0.2.7:13305 127.0.0.1:9000 127.0.0.1:13305 192.0.2.7:9001"));
+        assert_eq!(lis, ["127.0.0.1:9000", "192.0.2.7:9001", "127.0.0.1:13305"]);
+        assert_eq!(lemonade_addr(lis.clone(), &a("lemond")).as_deref(), Some("127.0.0.1:13305"));
+        assert_eq!(lemonade_addr(lis.clone(), &a("lemond --port 9001")).as_deref(), Some("192.0.2.7:9001"));
+        assert_eq!(lemonade_addr(lis, &a("lemond --port 7")).as_deref(), Some("127.0.0.1:9000"));
+        assert_eq!(lemonade_models("u", &json!({"all_models_loaded": [{"model_name": "far", "recipe": "cloud"}]})), Some(vec![]));
+        assert!(is_lemonade(&a("/usr/bin/lemond --port 13305")) && !is_lemonade(&a("lemonade-burn-server --port 8001")));
+        assert_eq!(lemonade_models("u", &json!({"status": "ok"})), None);
+        assert_eq!(lemonade_models("u", &json!({"all_models_loaded": []})), Some(vec![]));
     }
 }

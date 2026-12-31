@@ -1,12 +1,12 @@
 //! One reading of everything, and the history the graphs are drawn from.
 use crate::{
-    cards::{self, driver_of, nvidia_bdfs, read, Card},
+    cards::{self, amd_bdfs, driver_of, nvidia_bdfs, read, Card},
     engines::{Engine, Engines},
 };
 use all_smi::AllSmi;
 use nvml_wrapper::Nvml;
 use serde::Serialize;
-use std::{collections::VecDeque, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::VecDeque, os::fd::AsRawFd, time::{SystemTime, UNIX_EPOCH}};
 
 #[derive(Serialize, Clone, Default)]
 pub struct Snapshot {
@@ -27,6 +27,27 @@ pub struct Sampler {
     smi: Option<AllSmi>,
     nvml: Option<Nvml>,
     engines: Engines,
+}
+
+/// all-smi prints that its own AMD part is missing. Our AMD readings come from sysfs, so that line would only mislead.
+fn all_smi() -> Option<AllSmi> {
+    if amd_bdfs().is_empty() {
+        return AllSmi::new().ok();
+    }
+    let null = std::fs::File::options().write(true).open("/dev/null").ok();
+    // SAFETY: plain calls on file descriptors that are open; the copy of stderr is put back and closed below.
+    let kept = unsafe { libc::fcntl(2, libc::F_DUPFD_CLOEXEC, 3) };
+    if let Some(n) = null.as_ref().filter(|_| kept >= 0) {
+        unsafe { libc::dup2(n.as_raw_fd(), 2) };
+    }
+    let s = AllSmi::new().ok();
+    if kept >= 0 {
+        unsafe {
+            libc::dup2(kept, 2);
+            libc::close(kept);
+        }
+    }
+    s
 }
 
 /// Device number -> PCI address: the stock driver tells it, nvidia_rs numbers its cards in PCI order.
@@ -66,7 +87,7 @@ pub fn combine(mut cards: Vec<Card>, engines: Vec<Engine>) -> (Vec<Card>, Vec<En
 
 impl Sampler {
     pub fn new(extra: Vec<String>, key: Option<String>) -> Self {
-        Self { smi: AllSmi::new().ok(), nvml: Nvml::init().ok(), engines: Engines::new(extra, key) }
+        Self { smi: all_smi(), nvml: Nvml::init().ok(), engines: Engines::new(extra, key) }
     }
     pub fn cards(&self) -> Vec<Card> {
         cards::cards(self.smi.as_ref(), self.nvml.as_ref())

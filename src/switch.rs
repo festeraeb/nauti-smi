@@ -107,6 +107,9 @@ pub fn blockers(bdf: &str) -> Vec<String> {
 }
 
 pub fn run(card: &Card, to_rust: bool, o: &Opts, yes: bool, force: bool) -> Result<()> {
+    if !crate::cards::nvidia_bdfs().contains(&card.bdf) {
+        bail!("{} ({}) is not an NVIDIA card; there is nothing to switch it to", card.name, card.bdf);
+    }
     let others = crate::cards::nvidia_bdfs().iter().filter(|b| **b != card.bdf && driver_of(b) == card.driver).count();
     let steps = plan(to_rust, &card.bdf, &card.driver, fs::metadata("/sys/module/nvidia_rs").is_ok(), others, o)?;
     println!("{} ({}) from {} to {}:", card.name, card.bdf, card.driver, if to_rust { "nvidia_rs" } else { "the stock driver" });
@@ -152,6 +155,11 @@ mod tests {
         assert!(v.iter().any(|s| s.cmd.contains("rmmod")));
         let v = plan(false, B, "nvidia_rs", true, 1, &o(&[])).unwrap();
         assert!(!v.iter().any(|s| s.cmd.contains("rmmod")), "another card still needs the module");
+    }
+    #[test]
+    fn only_nvidia_cards_move() {
+        let c = Card { bdf: "ffff:00:00.0".into(), name: "Radeon".into(), driver: "amdgpu".into(), ..Default::default() };
+        assert!(run(&c, true, &Opts { module: "nvidia_rs".into(), firmware: None, params: vec![] }, true, true).unwrap_err().to_string().contains("not an NVIDIA card"));
     }
     #[test]
     fn stock_stays_for_other_cards() {

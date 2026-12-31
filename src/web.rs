@@ -43,7 +43,7 @@ pub fn prometheus(s: &Snapshot) -> String {
         ("engine_requests_waiting", "Requests waiting", |e| e.engine.waiting),
     ];
     for (n, h, get) in per_engine {
-        metric(n, h, s.engines.iter().map(|e| (format!("url=\"{}\",model=\"{}\",kind=\"{}\"", esc(&e.engine.url), esc(&e.engine.model), esc(&e.engine.kind)), get(e))).collect());
+        metric(n, h, s.engines.iter().map(|e| (format!("url=\"{}\",model=\"{}\",kind=\"{}\"", esc(&e.engine.url), esc(e.engine.name()), esc(&e.engine.kind)), get(e))).collect());
     }
     o
 }

@@ -15,9 +15,9 @@ use std::{sync::{Arc, Mutex}, time::Duration};
 use tui::f;
 
 #[derive(Parser)]
-#[command(version, about = "Monitor and switchboard for NVIDIA cards on nvdriver (nvidia_rs) and on the stock driver.\nWithout a command it opens the terminal view.")]
+#[command(version, about = "Monitor for NVIDIA and AMD cards and the engines on them, and switchboard for nvdriver (nvidia_rs).\nWithout a command it opens the terminal view.")]
 struct Cli {
-    /// Engine to watch as well, for example http://10.0.0.5:8000 (can be given more than once)
+    /// Engine or Lemonade server to watch as well, for example http://10.0.0.5:8000 (can be given more than once)
     #[arg(long, global = true)]
     engine: Vec<String>,
     /// Seconds between readings
@@ -140,15 +140,16 @@ enum Profile {
 }
 
 fn table(s: &Snapshot) {
-    println!("{:<2} {:<26} {:<13} {:<10} {:>5} {:>10} {:>6} {:>6} {:>5} {:>12} {:>5} {:>6}", "#", "card", "address", "driver", "temp", "power", "core", "mem", "load", "memory", "PCIe", "tok/s");
+    let w = s.cards.iter().map(|c| c.name.chars().count()).max().unwrap_or(0).clamp(4, 40);
+    println!("{:<2} {:<w$} {:<13} {:<10} {:>5} {:>10} {:>6} {:>6} {:>5} {:>12} {:>5} {:>6}", "#", "card", "address", "driver", "temp", "power", "core", "mem", "load", "memory", "PCIe", "tok/s");
     for c in &s.cards {
         let vram = c.vram_used_mb.zip(c.vram_total_mb).map_or("-".into(), |(u, t)| format!("{:.1}/{:.1}G", u / 1024.0, t / 1024.0));
         let power = c.power_limit_w.map_or(f(c.power_w, 0, "W"), |l| format!("{}/{l:.0}W", f(c.power_w, 0, "")));
-        println!("{:<2} {:<26} {:<13} {:<10} {:>5} {:>10} {:>6} {:>6} {:>5} {:>12} {:>5} {:>6}", c.index, c.name, c.bdf, c.driver, f(c.temp_c, 0, "C"), power, f(c.core_mhz, 0, ""), f(c.mem_mhz, 0, ""), f(c.util_pct, 0, "%"), vram, c.pcie.as_deref().unwrap_or("-"), f(c.tok_s, 1, ""));
+        println!("{:<2} {:<w$.w$} {:<13} {:<10} {:>5} {:>10} {:>6} {:>6} {:>5} {:>12} {:>5} {:>6}", c.index, c.name, c.bdf, c.driver, f(c.temp_c, 0, "C"), power, f(c.core_mhz, 0, ""), f(c.mem_mhz, 0, ""), f(c.util_pct, 0, "%"), vram, c.pcie.as_deref().unwrap_or("-"), f(c.tok_s, 1, ""));
     }
     for r in &s.engines {
         let e = &r.engine;
-        println!("engine {} [{}] {}: writes {} tok/s, reads {} tok/s, {} tok/J, busy {}, waiting {}", e.model, e.kind, e.url, f(e.tok_s, 1, ""), f(e.prompt_tok_s, 0, ""), f(r.tok_per_joule, 2, ""), f(e.running, 0, ""), f(e.waiting, 0, ""));
+        println!("engine {} [{}] {}: writes {} tok/s, reads {} tok/s, {} tok/J, busy {}, waiting {}", e.name(), e.label(), e.url, f(e.tok_s, 1, ""), f(e.prompt_tok_s, 0, ""), f(r.tok_per_joule, 2, ""), e.busy(), f(e.waiting, 0, ""));
     }
 }
 
@@ -183,8 +184,10 @@ fn main() -> Result<()> {
             let now = s.sample();
             let mut bdfs = card.iter().map(|w| cards::pick(&now.cards, w).map(|c| c.bdf.clone())).collect::<Result<Vec<_>>>()?;
             if bdfs.is_empty() {
-                let base = url.trim_end_matches('/').trim_end_matches("/v1").replace("localhost", "127.0.0.1");
-                bdfs = now.engines.iter().find(|e| e.engine.url == base).map(|e| e.engine.cards.clone()).unwrap_or_default();
+                let base = engines::base(&url);
+                // through Lemonade: the engine that has the wanted model
+                let served = |e: &engines::Engine| e.lemonade.as_ref().is_some_and(|l| l.url == base && Some(&l.model) == model.as_ref());
+                bdfs = now.engines.iter().find(|e| e.engine.url == base || served(&e.engine)).map(|e| e.engine.cards.clone()).unwrap_or_default();
             }
             let r = bench::run(&url, model, tokens, prompt_words, bdfs, key)?;
             if json {

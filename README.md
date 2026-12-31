@@ -1,6 +1,6 @@
 # <img src="assets/logo.png" alt="CESARops logo" width="64" align="center"> Nauti-smi
 
-Monitor and switchboard for NVIDIA cards on [nvdriver](https://github.com/nvdriver/nvdriver) (`nvidia_rs`) and on the stock driver. Cards of other makers are shown too, through the [all-smi](https://crates.io/crates/all-smi) library.
+Monitor for NVIDIA and AMD cards and the models they serve, and switchboard for NVIDIA cards on [nvdriver](https://github.com/nvdriver/nvdriver) (`nvidia_rs`). Cards of other makers are shown too, through the [all-smi](https://crates.io/crates/all-smi) library.
 
 ![The Buick '73 design with a GTX 1070 on nvidia_rs and an RTX 2060 SUPER on the stock driver](docs/buick.png)
 
@@ -20,6 +20,18 @@ Monitor and switchboard for NVIDIA cards on [nvdriver](https://github.com/nvdriv
 cargo install --git https://github.com/festeraeb/nauti-smi
 ```
 Run it as root to see which engine uses which card and to change settings.
+
+## AMD cards
+- Read from the kernel's `amdgpu` driver. ROCm is not needed.
+- Temperature is the edge sensor, or the junction sensor on cards without one.
+- PCIe is the link of the slot. Many cards have a PCIe switch on board, and the chip itself reports the link behind it, which can be faster.
+- View only: `settings`, `switch` and `best` are for NVIDIA cards.
+
+## Models served by Lemonade
+- A [Lemonade](https://github.com/lemonade-sdk/lemonade) server on this machine is found by itself. Each engine it runs is shown with the model name you ask Lemonade for.
+- Lemonade on another machine: `--engine http://HOST:13305`. It lists the loaded models and whether they are busy. For tokens per second, run nauti-smi on that machine.
+- If Lemonade needs an API key, put it in `NAUTI_ENGINE_KEY`.
+- Cloud models are left out, because no card here runs them.
 
 ## Tokens per second
 - llama.cpp: from `/slots` while it writes, else from `/metrics`. vLLM, SGLang and TGI: from `/metrics`.
@@ -68,6 +80,7 @@ A dial without a fixed limit (tokens per second, clock) uses the highest value o
 - GTX 1070 on `nvidia_rs`: readings under a CUDA load.
 - Quadro P1000, GTX 1070 and RTX 2060 SUPER on the stock driver. The last two were compared with `nvidia-smi`.
 - Tokens per second: llama.cpp only. vLLM, SGLang and TGI are read by the names of their counters and were not tried on a running server.
+- 2026-12-31: two Radeon Instinct MI25 and a Radeon RX 6700 XT on Linux 7.3 (`amdgpu`), compared with the values in sysfs. Lemonade 2027.1 with llama.cpp and other engines, on the same machine and on another one.
 - On `nvidia_rs` the P100 gave no power reading, and the GTX 1070 gave no memory use (the stock driver ran a second card in that machine).
 
 MIT license. The logo belongs to CESARops.
